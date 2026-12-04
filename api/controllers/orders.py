@@ -1,10 +1,33 @@
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status, Response, Depends
+from decimal import Decimal, ROUND_HALF_UP
 from ..models import orders as model
+from . import promotions as promo_controller
 from sqlalchemy.exc import SQLAlchemyError
 
 
+def recalculate_total(db: Session, order_id):
+    """Set total_price = sum of its order details, minus the promotion discount."""
+    order = db.query(model.Order).filter(model.Order.id == order_id).first()
+    if not order:
+        return
+    subtotal = sum((Decimal(d.unit_price) * d.quantity for d in order.order_details), Decimal("0"))
+    if order.promotion:
+        subtotal -= subtotal * Decimal(order.promotion.discount_percent) / 100
+    order.total_price = subtotal.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    db.commit()
+
+
+def check_promotion(db: Session, promotion_id):
+    if promotion_id is not None:
+        promo = db.query(promo_controller.model.Promotion).filter(promo_controller.model.Promotion.id == promotion_id).first()
+        if not promo:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Promotion not found")
+        promo_controller.validate_code(db, promo.code)
+
+
 def create(db: Session, request):
+    check_promotion(db, request.promotion_id)
     new_item = model.Order(
         customer_id=request.customer_id,
         promotion_id=request.promotion_id,
@@ -49,8 +72,12 @@ def update(db: Session, item_id, request):
         if not item.first():
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Id not found!")
         update_data = request.dict(exclude_unset=True)
+        if "promotion_id" in update_data:
+            check_promotion(db, update_data["promotion_id"])
         item.update(update_data, synchronize_session=False)
         db.commit()
+        if "promotion_id" in update_data:
+            recalculate_total(db, item_id)
     except SQLAlchemyError as e:
         error = str(e.__dict__['orig'])
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error)
