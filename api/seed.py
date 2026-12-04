@@ -2,7 +2,7 @@
 
 Run once from the project root (with the server stopped or running):
     python -m api.seed
-Items or codes that already exist are skipped, so it is safe to run again.
+Items or codes that already exist are skipped, so it is safe to run again. Descriptions of existing starter items are refreshed.
 """
 from datetime import datetime
 from .dependencies.database import SessionLocal
@@ -13,7 +13,7 @@ from .models.promotions import Promotion
 # (name, category, price, calories, description)
 MENU = [
     ("Classic Burger", "entree", "8.99", 650, "Beef patty, lettuce, tomato, pickles and house sauce"),
-    ("Cheeseburger", "entree", "9.49", 740, "Classic burger with melted American cheese"),
+    ("Cheeseburger", "entree", "9.49", 740, "Beef patty, American cheese, lettuce, tomato, pickles and house sauce"),
     ("Crispy Chicken Sandwich", "entree", "8.49", 620, "Fried chicken breast, slaw and pickles on brioche"),
     ("Grilled Chicken Wrap", "entree", "7.99", 480, "Grilled chicken, greens, tomato and ranch"),
     ("Veggie Burger", "entree", "8.49", 520, "Black bean patty, lettuce, tomato and chipotle mayo"),
@@ -35,6 +35,16 @@ MENU = [
     ("Grilled Onions", "topping", "0.50", 30, None),
     ("Extra Patty or Chicken", "topping", "2.50", 250, None),
     ("Make it a meal", "meal", "3.49", None, "Adds a side and a drink"),
+    # Free "hold the ..." options; each shows only on entrees whose description mentions it
+    ("No lettuce", "remove", "0.00", None, None),
+    ("No tomato", "remove", "0.00", None, None),
+    ("No pickles", "remove", "0.00", None, None),
+    ("No cheese", "remove", "0.00", None, None),
+    ("No sauce", "remove", "0.00", None, None),
+    ("No mayo", "remove", "0.00", None, None),
+    ("No slaw", "remove", "0.00", None, None),
+    ("No ranch", "remove", "0.00", None, None),
+    ("No greens", "remove", "0.00", None, None),
 ]
 
 # (code, discount percent, expiration)
@@ -49,9 +59,12 @@ def run():
     model_loader.index()
     db = SessionLocal()
     try:
-        names = {m.name for m in db.query(MenuItem).all()}
+        existing = {m.name: m for m in db.query(MenuItem).all()}
         added = [MenuItem(name=n, category=c, price=p, calories=cal, description=d)
-                 for n, c, p, cal, d in MENU if n not in names]
+                 for n, c, p, cal, d in MENU if n not in existing]
+        for n, c, p, cal, d in MENU:  # keep descriptions current; they drive the "leave off" options
+            if n in existing and d:
+                existing[n].description = d
         codes = {p.code for p in db.query(Promotion).all()}
         promos = [Promotion(code=c, discount_percent=pct, expiration_date=exp)
                   for c, pct, exp in PROMOS if c not in codes]

@@ -136,7 +136,7 @@
         <div class="two">
           <div><label for="m-name">Name</label><input id="m-name" required></div>
           <div><label for="m-cat">Category</label>
-            <select id="m-cat"><option value="entree">Entrée</option><option value="side">Side</option><option value="drink">Drink</option><option value="dessert">Dessert</option><option value="topping">Extra topping</option></select></div>
+            <select id="m-cat"><option value="entree">Entrée</option><option value="side">Side</option><option value="drink">Drink</option><option value="dessert">Dessert</option><option value="topping">Extra topping</option><option value="remove">Leave-off option (free)</option></select></div>
           <div><label for="m-price">Price ($)</label><input id="m-price" type="number" min="0" step="0.01" required></div>
           <div><label for="m-cal">Calories (optional)</label><input id="m-cal" type="number" min="0" step="1"></div>
         </div>
@@ -181,7 +181,7 @@
 <script>
 const STATUSES = ['pending', 'preparing', 'ready', 'completed'];
 const SECTIONS = [['entree', 'Entrées'], ['side', 'Sides'], ['drink', 'Drinks'], ['dessert', 'Desserts']];
-const ADDON_CATS = ['topping', 'meal'];
+const ADDON_CATS = ['topping', 'meal', 'remove'];
 const $ = (id) => document.getElementById(id);
 const num = (v) => Number(v);
 const money = (n) => '$' + num(n).toFixed(2);
@@ -236,7 +236,7 @@ $('menu').addEventListener('click', (e) => {
   const b = e.target.closest('[data-add]'); if (!b) return;
   const item = byId[b.dataset.add];
   if (item.category === 'entree') openCustomize(item);
-  else { addEntry({ item, qty: 1, meal: null, toppings: [] }); toast(`${item.name} added.`); }
+  else { addEntry({ item, qty: 1, meal: null, toppings: [], holds: [] }); toast(`${item.name} added.`); }
 });
 
 // ---------- Customize dialog (entrées) ----------
@@ -246,6 +246,8 @@ function openCustomize(item) {
   $('dlg-title').textContent = item.name;
   $('dlg-desc').textContent = item.description || '';
   const meal = mealItem(), sides = ofCat('side'), drinks = ofCat('drink'), tops = ofCat('topping');
+  const text = `${item.name} ${item.description || ''}`.toLowerCase();
+  const holds = ofCat('remove').filter(r => text.includes(r.name.toLowerCase().replace(/^no\s+/, '').replace(/s$/, '')));
   $('dlg-body').innerHTML = `
     ${meal && sides.length ? `<fieldset><legend>How would you like it?</legend>
       <label class="choice"><span><input type="radio" name="style" value="solo" checked>Entrée only</span><span>${money(item.price)}</span></label>
@@ -256,6 +258,9 @@ function openCustomize(item) {
         <label for="dlg-drink">Drink (included)</label>
         <select id="dlg-drink">${drinks.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}<option value="">No drink, thanks</option></select>
       </div></fieldset>` : ''}
+    ${holds.length ? `<fieldset><legend>Leave anything off?</legend>
+      ${holds.map(r => `<label class="choice"><span><input type="checkbox" name="hold" value="${r.id}">${esc(r.name)}</span><span class="muted">free</span></label>`).join('')}
+    </fieldset>` : ''}
     ${tops.length ? `<fieldset><legend>Extra toppings</legend>
       ${tops.map(t => `<label class="choice"><span><input type="checkbox" name="top" value="${t.id}">${esc(t.name)}</span><span>+${money(t.price)}</span></label>`).join('')}
     </fieldset>` : ''}
@@ -272,6 +277,7 @@ function dlgEntry() {
     item: dlgItem, qty: dlgQty,
     meal: isMeal ? { side: byId[$('dlg-side').value], drink: $('dlg-drink').value ? byId[$('dlg-drink').value] : null } : null,
     toppings: [...$('dlg-body').querySelectorAll('input[name=top]:checked')].map(c => byId[c.value]),
+    holds: [...$('dlg-body').querySelectorAll('input[name=hold]:checked')].map(c => byId[c.value]),
   };
 }
 function updateDlgPrice() { $('dlg-price').textContent = money(entryTotal(dlgEntry())); }
@@ -285,7 +291,8 @@ const entryTotal = (e) => entryUnit(e) * e.qty;
 const subtotal = () => cart.reduce((s, e) => s + entryTotal(e), 0);
 function addEntry(e) {
   // plain items (sides, drinks, desserts) merge into one line
-  const same = !e.meal && !e.toppings.length && cart.find(c => c.item.id === e.item.id && !c.meal && !c.toppings.length);
+  const plain = (x) => !x.meal && !x.toppings.length && !x.holds.length;
+  const same = plain(e) && cart.find(c => c.item.id === e.item.id && plain(c));
   same ? same.qty += e.qty : cart.push(e);
   renderCart();
 }
@@ -294,6 +301,7 @@ function renderCart() {
     <div class="entry">
       <div class="top"><span><strong>${e.qty} × ${esc(e.item.name)}</strong>${e.meal ? ' (meal)' : ''}</span><span class="price">${money(entryTotal(e))}</span></div>
       ${e.meal ? `<div class="sub">+ ${esc(e.meal.side.name)}, ${e.meal.drink ? esc(e.meal.drink.name) : 'no drink'}</div>` : ''}
+      ${e.holds.map(r => `<div class="sub">${esc(r.name)}</div>`).join('')}
       ${e.toppings.map(t => `<div class="sub">+ ${esc(t.name)}</div>`).join('')}
       <button class="link" type="button" data-remove="${i}">Remove</button>
     </div>`).join('') : '<p class="muted">Pick something from the menu.</p>';
@@ -338,6 +346,7 @@ $('checkout').addEventListener('submit', async (e) => {
         await line(en.meal.side, 0);
         if (en.meal.drink) await line(en.meal.drink, 0);
       }
+      for (const r of en.holds) await line(r, 0);
       for (const t of en.toppings) await line(t, t.price);
     }
     const saved = await api('GET', `/orders/${order.id}`); // the server calculates the total
@@ -351,6 +360,7 @@ $('checkout').addEventListener('submit', async (e) => {
 function linesHtml(o) {
   return o.order_details.map(d => {
     const m = d.menu_item, addon = (m && ADDON_CATS.includes(m.category)) || num(d.unit_price) === 0;
+    if (m?.category === 'remove') return `<div class="addon"><strong>${esc(m.name)}</strong></div>`;
     return `<div class="${addon ? 'addon' : ''}">${addon ? '+ ' : ''}${d.quantity} × ${esc(m?.name || 'Item ' + d.menu_item_id)}</div>`;
   }).join('') || '<span class="muted">none</span>';
 }
