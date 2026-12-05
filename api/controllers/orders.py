@@ -3,17 +3,21 @@ from fastapi import HTTPException, status, Response, Depends
 from decimal import Decimal, ROUND_HALF_UP
 from ..models import orders as model
 from . import promotions as promo_controller
+
+DELIVERY_FEE = Decimal("2.99")  # flat fee for delivery orders
 from sqlalchemy.exc import SQLAlchemyError
 
 
 def recalculate_total(db: Session, order_id):
-    """Set total_price = sum of its order details, minus the promotion discount."""
+    """Set total_price = food minus the promotion discount, plus the delivery fee for delivery orders."""
     order = db.query(model.Order).filter(model.Order.id == order_id).first()
     if not order:
         return
     subtotal = sum((Decimal(d.unit_price) * d.quantity for d in order.order_details), Decimal("0"))
     if order.promotion:
         subtotal -= subtotal * Decimal(order.promotion.discount_percent) / 100
+    if order.order_type == "delivery":  # the promo discounts the food, not the delivery fee
+        subtotal += DELIVERY_FEE
     order.total_price = subtotal.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     db.commit()
 
@@ -38,6 +42,7 @@ def create(db: Session, request):
     try:
         db.add(new_item)
         db.commit()
+        recalculate_total(db, new_item.id)  # adds the delivery fee for delivery orders
         db.refresh(new_item)
     except SQLAlchemyError as e:
         error = str(e.__dict__['orig'])
@@ -76,7 +81,7 @@ def update(db: Session, item_id, request):
             check_promotion(db, update_data["promotion_id"])
         item.update(update_data, synchronize_session=False)
         db.commit()
-        if "promotion_id" in update_data:
+        if "promotion_id" in update_data or "order_type" in update_data:
             recalculate_total(db, item_id)
     except SQLAlchemyError as e:
         error = str(e.__dict__['orig'])

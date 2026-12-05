@@ -59,6 +59,7 @@
   .staff-forms { display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-top:24px; }
   @media (max-width: 860px) { .staff-forms { grid-template-columns:1fr; } }
   .sr { position:absolute; left:-9999px; }
+  .note { font-size:13px; border-radius:8px; padding:8px 10px; margin-top:10px; background:#f2f4f7; color:#344054; }
   dialog { border:0; border-radius:14px; padding:0; width:min(480px, 94vw); box-shadow:0 20px 60px rgba(0,0,0,.25); }
   dialog::backdrop { background:rgba(15,23,42,.45); }
   .dlg-head { padding:18px 20px 8px; }
@@ -105,7 +106,12 @@
         <label for="c-email">Email</label><input id="c-email" type="email" required autocomplete="email">
         <label for="c-phone">Phone (optional)</label><input id="c-phone" type="tel" autocomplete="tel">
         <label for="c-type">Order type</label>
-        <select id="c-type"><option value="takeout">Takeout</option><option value="dine-in">Dine-in</option><option value="delivery">Delivery</option></select>
+        <select id="c-type"><option value="takeout">Takeout</option><option value="dine-in">Dine-in</option><option value="delivery">Delivery (+$2.99)</option></select>
+        <div id="delivery-fields" hidden>
+          <label for="c-addr">Delivery address</label>
+          <input id="c-addr" autocomplete="street-address" placeholder="Street, city, state ZIP">
+        </div>
+        <div id="est-note" aria-live="polite"></div>
         <label for="c-notes">Notes (optional)</label><textarea id="c-notes" rows="2" placeholder="e.g. No onions"></textarea>
         <p style="margin-top:14px"><button class="btn" id="place" type="submit" disabled>Place order</button></p>
         <div id="confirm" aria-live="polite"></div>
@@ -182,6 +188,7 @@
 const STATUSES = ['pending', 'preparing', 'ready', 'completed'];
 const SECTIONS = [['entree', 'Entrées'], ['side', 'Sides'], ['drink', 'Drinks'], ['dessert', 'Desserts']];
 const ADDON_CATS = ['topping', 'meal', 'remove'];
+const MAX_ITEMS = 10, DELIVERY_FEE = 2.99; // both match the server
 const $ = (id) => document.getElementById(id);
 const num = (v) => Number(v);
 const money = (n) => '$' + num(n).toFixed(2);
@@ -236,7 +243,7 @@ $('menu').addEventListener('click', (e) => {
   const b = e.target.closest('[data-add]'); if (!b) return;
   const item = byId[b.dataset.add];
   if (item.category === 'entree') openCustomize(item);
-  else { addEntry({ item, qty: 1, meal: null, toppings: [], holds: [] }); toast(`${item.name} added.`); }
+  else if (addEntry({ item, qty: 1, meal: null, toppings: [], holds: [] })) toast(`${item.name} added.`);
 });
 
 // ---------- Customize dialog (entrées) ----------
@@ -282,19 +289,23 @@ function dlgEntry() {
 }
 function updateDlgPrice() { $('dlg-price').textContent = money(entryTotal(dlgEntry())); }
 $('dlg-minus').onclick = () => { dlgQty = Math.max(1, dlgQty - 1); $('dlg-qty').value = dlgQty; updateDlgPrice(); };
-$('dlg-plus').onclick = () => { dlgQty = Math.min(20, dlgQty + 1); $('dlg-qty').value = dlgQty; updateDlgPrice(); };
-$('dlg-add').onclick = () => { addEntry(dlgEntry()); $('customize').close(); toast(`${dlgItem.name} added.`); };
+$('dlg-plus').onclick = () => { dlgQty = Math.min(Math.max(1, MAX_ITEMS - itemCount()), dlgQty + 1); $('dlg-qty').value = dlgQty; updateDlgPrice(); };
+$('dlg-add').onclick = () => { if (addEntry(dlgEntry())) { $('customize').close(); toast(`${dlgItem.name} added.`); } };
 
 // ---------- Cart ----------
 const entryUnit = (e) => num(e.item.price) + (e.meal ? num(mealItem().price) : 0) + e.toppings.reduce((s, t) => s + num(t.price), 0);
 const entryTotal = (e) => entryUnit(e) * e.qty;
 const subtotal = () => cart.reduce((s, e) => s + entryTotal(e), 0);
+const itemCount = () => cart.reduce((s, e) => s + e.qty, 0);
+const isDelivery = () => $('c-type').value === 'delivery';
 function addEntry(e) {
+  if (itemCount() + e.qty > MAX_ITEMS) { toast(`Max ${MAX_ITEMS} items per order. You have ${itemCount()}.`, true); return false; }
   // plain items (sides, drinks, desserts) merge into one line
   const plain = (x) => !x.meal && !x.toppings.length && !x.holds.length;
   const same = plain(e) && cart.find(c => c.item.id === e.item.id && plain(c));
   same ? same.qty += e.qty : cart.push(e);
   renderCart();
+  return true;
 }
 function renderCart() {
   $('cart').innerHTML = cart.length ? cart.map((e, i) => `
@@ -309,8 +320,28 @@ function renderCart() {
   $('totals').innerHTML = cart.length ? `
     <div style="margin-top:12px"><div class="sumline"><span>Subtotal</span><span>${money(sub)}</span></div>
     ${promo ? `<div class="sumline discount"><span>${esc(promo.code)} (${num(promo.discount_percent)}% off)</span><span>−${money(disc)}</span></div>` : ''}
-    <div class="total"><span>Total</span><span>${money(sub - disc)}</span></div></div>` : '';
+    ${isDelivery() ? `<div class="sumline"><span>Delivery fee</span><span>${money(DELIVERY_FEE)}</span></div>` : ''}
+    <div class="total"><span>Total</span><span>${money(sub - disc + (isDelivery() ? DELIVERY_FEE : 0))}</span></div>
+    <div class="muted" style="font-size:12px;margin-top:4px">${itemCount()} of ${MAX_ITEMS} items</div></div>` : '';
   $('place').disabled = !cart.length;
+  $('delivery-fields').hidden = !isDelivery();
+  refreshEstimate();
+}
+$('c-type').addEventListener('change', renderCart);
+
+// ---------- Time estimate ----------
+const rangeText = (est) => `${est.min_minutes}–${est.max_minutes} min`;
+let estTimer;
+function refreshEstimate() {
+  clearTimeout(estTimer); // one request after the cart stops changing
+  const n = itemCount();
+  if (!n) { $('est-note').innerHTML = ''; return; }
+  estTimer = setTimeout(async () => {
+    try {
+      const est = await api('GET', `/estimate/?items=${n}`);
+      $('est-note').innerHTML = `<div class="note">Estimated ready in about <strong>${rangeText(est)}</strong>${est.orders_ahead ? `, ${est.orders_ahead} order${est.orders_ahead > 1 ? 's' : ''} ahead of you` : ''}.</div>`;
+    } catch (e) { $('est-note').innerHTML = ''; }
+  }, 250);
 }
 $('cart').addEventListener('click', (e) => { const i = e.target.dataset.remove; if (i !== undefined) { cart.splice(Number(i), 1); renderCart(); } });
 
@@ -331,12 +362,16 @@ $('checkout').addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = $('c-name').value.trim(), email = $('c-email').value.trim().toLowerCase();
   if (!name || !/^\S+@\S+\.\S+$/.test(email)) { toast('Please enter your name and a valid email.', true); return; }
+  const address = $('c-addr').value.trim();
+  if (isDelivery() && address.length < 5) { toast('Please enter your delivery address.', true); return; }
+  const notes = [isDelivery() && `Deliver to: ${address}`, $('c-notes').value.trim()].filter(Boolean).join(' · ') || null;
   const btn = $('place'); btn.disabled = true; btn.textContent = 'Placing order…';
   try {
     const customers = await api('GET', '/customers/');
     let customer = customers.find(c => c.email.toLowerCase() === email);
-    if (!customer) customer = await api('POST', '/customers/', { name, email, phone: $('c-phone').value.trim() || null });
-    const order = await api('POST', '/orders/', { customer_id: customer.id, promotion_id: promo?.id ?? null, order_type: $('c-type').value, description: $('c-notes').value.trim() || null });
+    if (!customer) customer = await api('POST', '/customers/', { name, email, phone: $('c-phone').value.trim() || null, address: isDelivery() ? address : null });
+    else if (isDelivery()) await api('PUT', `/customers/${customer.id}`, { address });
+    const order = await api('POST', '/orders/', { customer_id: customer.id, promotion_id: promo?.id ?? null, order_type: $('c-type').value, description: notes });
     // Each entry becomes order-detail lines: the entrée, then its add-ons. A meal's side and drink are $0 (included in the meal price).
     for (const en of cart) {
       const line = (item, price) => api('POST', '/orderdetails/', { order_id: order.id, menu_item_id: item.id, quantity: en.qty, unit_price: num(price).toFixed(2) });
@@ -350,8 +385,9 @@ $('checkout').addEventListener('submit', async (e) => {
       for (const t of en.toppings) await line(t, t.price);
     }
     const saved = await api('GET', `/orders/${order.id}`); // the server calculates the total
-    $('confirm').innerHTML = `<div class="confirm"><strong>Order placed!</strong> Total ${money(saved.total_price)}.<br>Your tracking number:<div class="code">${esc(saved.tracking_number)}</div><span class="muted">Use it in the Track order tab.</span></div>`;
-    cart = []; promo = null; $('promo-code').value = ''; $('promo-status').textContent = ''; $('c-notes').value = '';
+    const est = await api('GET', `/estimate/order/${order.id}`);
+    $('confirm').innerHTML = `<div class="confirm"><strong>Order placed!</strong> Total ${money(saved.total_price)}.<br>Ready in about <strong>${rangeText(est)}</strong>.<br>Your tracking number:<div class="code">${esc(saved.tracking_number)}</div><span class="muted">Use it in the Track order tab.</span></div>`;
+    cart = []; promo = null; $('promo-code').value = ''; $('promo-status').textContent = ''; $('c-notes').value = ''; $('c-addr').value = ''; $('c-type').value = 'takeout';
   } catch (err) { toast(err.message, true); }
   finally { btn.textContent = 'Place order'; renderCart(); }
 });
@@ -366,17 +402,23 @@ function linesHtml(o) {
 }
 
 // ---------- Tracking ----------
-$('track-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const code = $('t-code').value.trim().toUpperCase(); if (!code) return;
+let trackedCode = null;
+async function showTracking(code) {
   try {
     const order = (await api('GET', '/orders/')).find(o => o.tracking_number === code);
+    trackedCode = order ? code : null;
+    const est = order && await api('GET', `/estimate/order/${order.id}`);
+    const eta = !order ? '' : order.status === 'ready' ? (order.order_type === 'delivery' ? 'Out for delivery!' : 'Ready for pickup!')
+      : order.status === 'completed' ? 'Completed.' : `Ready in about <strong>${rangeText(est)}</strong>. <span class="muted" style="font-size:12px">Updates automatically.</span>`;
     $('track-result').innerHTML = !order ? '<p class="muted" style="margin-top:12px">No order found with that tracking number.</p>' : `
       <div class="confirm">Status: <span class="pill ${esc(order.status)}">${esc(order.status)}</span> · ${esc(order.order_type)}
+        <div style="margin-top:6px">${eta}</div>
         <div style="margin-top:8px">${linesHtml(order)}</div>
         <div class="total"><span>Total</span><span>${money(order.total_price)}</span></div></div>`;
   } catch (err) { toast(err.message, true); }
-});
+}
+$('track-form').addEventListener('submit', (e) => { e.preventDefault(); const code = $('t-code').value.trim().toUpperCase(); if (code) showTracking(code); });
+setInterval(() => { if (trackedCode && !$('track').hidden) showTracking(trackedCode); }, 30000);
 
 // ---------- Staff: orders ----------
 async function loadOrders() {

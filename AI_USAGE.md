@@ -17,6 +17,9 @@ Claude wrote the code for this additional work, based on my direction and design
 | New CRUD endpoints for menu items, customers and promotions, plus promo code validation | `api/routers/menu_items.py`, `api/routers/customers.py`, `api/routers/promotions.py`, `api/controllers/menu_items.py`, `api/controllers/customers.py`, `api/controllers/promotions.py` |
 | Automatic order totals, including promo discounts, recalculated whenever order items change | `api/controllers/orders.py`, `api/controllers/order_details.py` |
 | Starter menu, toppings, leave-off options and promo code seed script | `api/seed.py` |
+| Delivery address at checkout and a flat $2.99 delivery fee in the order total (promo codes do not discount the fee) | `api/static/index.html`, `api/controllers/orders.py` |
+| Time estimates (10 min + 1 min per item + 2 min per order ahead) and a 10-item order limit enforced on the server | `api/controllers/estimates.py`, `api/routers/estimates.py`, `api/controllers/order_details.py` |
+| Unit tests for the estimate and delivery fee | `api/tests/test_estimates.py` |
 | Registering the order, order detail, menu item, customer and promotion routes | `api/routers/index.py` |
 | Fixing the order and order detail create functions, which used outdated fields (`customer_name`, `sandwich_id`, `amount`) | `api/controllers/orders.py`, `api/controllers/order_details.py` |
 | Updating the order controller test to the current fields | `api/tests/test_orders.py` |
@@ -26,6 +29,8 @@ Claude wrote the code for this additional work, based on my direction and design
 - Came up with the main idea: turn a basic order-taking API into a fully customizable menu with item descriptions, extra toppings, meal options and leave-off options
 - Designed how customization works: entrée only or a meal, a meal includes a side and a drink the customer can decline, extra toppings are priced, leave-off options are free
 - Directed the fixes to order placement and promo codes so orders save correctly and discounts apply to the total
+- Designed delivery and order rules: a simple address field with a flat $2.99 fee, time estimates for every order and a 10-item limit per order
+- Explored more complex designs (distance-based fees, grill and fryer timing, catering) and chose to keep the demo simple and explainable
 - Made design decisions for a realistic demo, such as storing phone and email without sending messages
 - Directed the work and the changes along the way
 - Reviewed the code
