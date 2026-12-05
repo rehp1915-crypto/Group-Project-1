@@ -30,6 +30,7 @@ Claude wrote the code for this additional work, based on my direction and design
 - Designed how customization works: entrée only or a meal, a meal includes a side and a drink the customer can decline, extra toppings are priced, leave-off options are free
 - Directed the fixes to order placement and promo codes so orders save correctly and discounts apply to the total
 - Rewrote the delivery fee calculation myself (`DELIVERY_FEE` and the delivery check in `recalculate_total` in `api/controllers/orders.py`), placing it after the promo discount so promo codes don't reduce the delivery fee
+- Wrote the Hamburger menu item and the "404 sauce" descriptions in `api/seed.py`
 - Designed delivery and order rules: a simple address field with a flat $2.99 fee, time estimates for every order and a 10-item limit per order
 - Explored more complex designs (distance-based fees, grill and fryer timing, catering) and chose to keep the demo simple and explainable
 - Made design decisions for a realistic demo, such as storing phone and email without sending messages

@@ -12,8 +12,8 @@ from .models.promotions import Promotion
 
 # (name, category, price, calories, description)
 MENU = [
-    ("Classic Burger", "entree", "8.99", 650, "Beef patty, lettuce, tomato, pickles and house sauce"),
-    ("Cheeseburger", "entree", "9.49", 740, "Beef patty, American cheese, lettuce, tomato, pickles and house sauce"),
+    ("Hamburger", "entree", "8.79", 640, "Beef patty, lettuce, tomato, pickles 404 sauce"),
+    ("Cheeseburger", "entree", "9.49", 740, "Beef patty, American cheese, lettuce, tomato, pickles and 404 sauce"),
     ("Crispy Chicken Sandwich", "entree", "8.49", 620, "Fried chicken breast, slaw and pickles on brioche"),
     ("Grilled Chicken Wrap", "entree", "7.99", 480, "Grilled chicken, greens, tomato and ranch"),
     ("Veggie Burger", "entree", "8.49", 520, "Black bean patty, lettuce, tomato and chipotle mayo"),
