@@ -4,7 +4,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from ..models import orders as model
 from . import promotions as promo_controller
 
-DELIVERY_FEE = Decimal("2.99")  # flat fee for delivery orders
+DELIVERY_FEE = Decimal("2.99")
 from sqlalchemy.exc import SQLAlchemyError
 
 
@@ -16,7 +16,7 @@ def recalculate_total(db: Session, order_id):
     subtotal = sum((Decimal(d.unit_price) * d.quantity for d in order.order_details), Decimal("0"))
     if order.promotion:
         subtotal -= subtotal * Decimal(order.promotion.discount_percent) / 100
-    if order.order_type == "delivery":  # the promo discounts the food, not the delivery fee
+    if order.order_type == "delivery":
         subtotal += DELIVERY_FEE
     order.total_price = subtotal.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     db.commit()

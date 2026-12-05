@@ -4,7 +4,7 @@ This document describes how AI was used for the additional work on this project,
 
 **Student:** Preh Reh (404 Legends, ITSC 3155)
 **Tool:** Claude (Anthropic)
-**Date:** December 4, 2026
+**Date:** December 4–5, 2026
 
 ## What the AI did
 
@@ -29,6 +29,7 @@ Claude wrote the code for this additional work, based on my direction and design
 - Came up with the main idea: turn a basic order-taking API into a fully customizable menu with item descriptions, extra toppings, meal options and leave-off options
 - Designed how customization works: entrée only or a meal, a meal includes a side and a drink the customer can decline, extra toppings are priced, leave-off options are free
 - Directed the fixes to order placement and promo codes so orders save correctly and discounts apply to the total
+- Rewrote the delivery fee calculation myself (`DELIVERY_FEE` and the delivery check in `recalculate_total` in `api/controllers/orders.py`), placing it after the promo discount so promo codes don't reduce the delivery fee
 - Designed delivery and order rules: a simple address field with a flat $2.99 fee, time estimates for every order and a 10-item limit per order
 - Explored more complex designs (distance-based fees, grill and fryer timing, catering) and chose to keep the demo simple and explainable
 - Made design decisions for a realistic demo, such as storing phone and email without sending messages
@@ -41,4 +42,5 @@ Claude wrote the code for this additional work, based on my direction and design
 
 - Every API endpoint was called and its responses were checked, including error cases (404 for a missing ID, 422 for a missing field).
 - The front end was tested in a browser through full orders: adding a menu item, ordering an entrée as a meal with toppings and leave-off options, applying valid and expired promo codes, tracking an order by tracking number, changing its status as staff and cancelling an order.
+- A delivery order and the 10-item limit were tested in a browser, and unit tests cover the time estimate and delivery fee.
 - Order totals were checked against hand calculations after adding, changing and removing items and after removing a promo code.
